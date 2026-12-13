@@ -216,6 +216,22 @@ python verificar_vivo.py
 ele aborta antes do primeiro envio. A verificação offline roda no CI em Python 3.8, 3.10, 3.12
 e 3.13.
 
+## Release
+
+Tag `vX.Y.Z` dispara `.github/workflows/release.yml`:
+
+1. valida que a tag bate com `pyproject.toml` (falha se não bater);
+2. roda `verificar_offline.py`;
+3. builda wheel e sdist, valida com `twine check` e gera `SHA256SUMS`;
+4. cria o GitHub Release com os três artefatos.
+
+```bash
+git tag -a v3.0.1.4 -m "Client 3.0.1.4"
+git push origin v3.0.1.4
+```
+
+Não publica no PyPI — para isso é preciso configurar trusted publishing no repositório.
+
 ## Notas desta build
 
 - `send_template` responde 500 em conexão Baileys (a rota só existe na Cloud API).
