@@ -7,13 +7,13 @@
 Cliente Python para a **[Evolution API](https://github.com/EvolutionAPI/evolution-api) 2.3.8.x**,
 escrito só com a biblioteca padrão — sem `requests`, sem `httpx`, nada para instalar junto.
 
-Nasceu para consumir um build fork da 2.3.8.4 com correções no envio de **status** (texto, imagem,
+Nasceu para consumir uma build fork da 2.3.8.4 com correções no envio de **status** (texto, imagem,
 vídeo e áudio OGG/Opus), mas funciona contra a 2.3.8.x padrão: os campos específicos do fork só
 vão no payload quando você os usa.
 
-## Por que este client
+## Por que este cliente
 
-- **14 rotas de envio** — inclui `sendStatus` e `sendCarousel`, ausentes no client oficial 0.1.2.
+- **14 rotas de envio** — inclui `sendStatus` e `sendCarousel`, ausentes no cliente oficial 0.1.2.
 - **Validação fail-fast** — o modelo recusa antes da chamada o que o servidor rejeitaria com 400:
   botão `copy` sem thumbnail, status de texto sem cor/fonte, enquete com 0 ou mais de 10 opções.
 - **`statusJidList` normalizado** — número nu vira `@s.whatsapp.net`; com número nu a API pendura
@@ -76,7 +76,7 @@ Dez serviços, **76 métodos** no total.
 | `webhooks`  | 2  | ler, configurar |
 | `calls`     | 1  | ofertar chamada |
 
-Além dos serviços, o client expõe `health()` (versão/conectividade, sem chave) e `verify_token()`
+Além dos serviços, o cliente expõe `health()` (versão/conectividade, sem chave) e `verify_token()`
 (valida a apikey em uso).
 
 ## Modelos
@@ -118,7 +118,7 @@ api.messages.send_status("minha-instancia", StatusMessage(
 ```
 
 `status_jid_list` é a **audiência**: só quem está na lista consegue decriptar o post. Para status
-de mídia, `content` aceita URL ou base64 (imagem/vídeo) e base64 OGG/Opus (áudio) no build fork.
+de mídia, `content` aceita URL ou base64 (imagem/vídeo) e base64 OGG/Opus (áudio) na build fork.
 
 ### Botões
 
