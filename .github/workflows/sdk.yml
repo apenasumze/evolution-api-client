@@ -9,10 +9,16 @@ on:
 
 jobs:
   verificar:
-    runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.8", "3.10", "3.12"]
+        include:
+          # 3.8 é o mínimo declarado no pyproject; ubuntu-latest (26.04) não tem
+          # build dele no setup-python, então roda na 22.04.
+          - { os: ubuntu-22.04, python: "3.8" }
+          - { os: ubuntu-22.04, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
     steps:
       # v6.0.3+ necessário: este repositório usa SHA-256 (IDs de 64 caracteres);
       # o checkout v4 inicializa um repo SHA-1 e falha com "couldn't find remote ref".
