@@ -1,0 +1,99 @@
+# Release do client: tag v* -> valida versão -> build do wheel/sdist -> GitHub Release
+# com os artefatos e o sha256. Não publica no PyPI (isso exige trusted publishing).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag existente (ex.: v3.0.1.4)"
+        required: true
+      dry_run:
+        description: "Só validar e empacotar, sem criar o Release"
+        type: boolean
+        default: true
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.ver.outputs.versao }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Tag e pyproject.toml têm de bater
+        id: ver
+        run: |
+          set -euo pipefail
+          versao=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          tag="${{ inputs.tag || github.ref_name }}"
+          if [ "v$versao" != "$tag" ]; then
+            echo "tag $tag nao corresponde a pyproject.toml v$versao" >&2
+            exit 1
+          fi
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  pacote:
+    needs: validar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validar.outputs.tag }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Instalar ferramentas
+        run: python -m pip install --upgrade build twine
+
+      - name: Verificação offline
+        run: python verificar_offline.py
+
+      - name: Build do wheel e do sdist
+        run: python -m build
+
+      - name: Validar os artefatos
+        run: twine check dist/*
+
+      - name: sha256
+        run: cd dist && sha256sum * > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*
+
+  release:
+    needs: [validar, pacote]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Criar Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ needs.validar.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --title "Client ${{ needs.validar.outputs.versao }}" \
+            --generate-notes \
+            dist/*
