@@ -16,6 +16,8 @@ externa**: roda em Python 3.8+ com a biblioteca padrão.
 pip install .
 # ou diretamente do repositório:
 pip install git+https://github.com/apenasumze/evolution-api-client.git
+# versão fixa (recomendado em produção):
+pip install "git+https://github.com/apenasumze/evolution-api-client.git@v3.0.1.4"
 ```
 
 > Este repositório usa o formato de objetos **SHA-256** do Git (IDs de 64 caracteres):
