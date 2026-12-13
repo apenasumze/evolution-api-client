@@ -14,9 +14,11 @@ jobs:
       matrix:
         python: ["3.8", "3.10", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      # v6.0.3+ necessário: este repositório usa SHA-256 (IDs de 64 caracteres);
+      # o checkout v4 inicializa um repo SHA-1 e falha com "couldn't find remote ref".
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
 

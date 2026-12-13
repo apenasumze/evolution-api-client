@@ -18,6 +18,9 @@ pip install .
 pip install git+https://github.com/apenasumze/evolution-api-client.git
 ```
 
+> Este repositório usa o formato de objetos **SHA-256** do Git (IDs de 64 caracteres):
+> requer Git **2.30+** e ferramentas que aceitem IDs nesse tamanho.
+
 ## Uso
 
 ```python
