@@ -1,0 +1,32 @@
+# Instala o SDK (Python puro, sem dependência externa) e roda a verificação offline.
+name: sdk
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.8", "3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Instalar
+        run: pip install .
+
+      - name: Verificação offline (sem rede)
+        run: python verificar_offline.py
+
+      - name: Import e versão
+        run: |
+          python -c "import evolutionapi; print('versao:', evolutionapi.__version__)"
+          python -c "from evolutionapi import EvolutionClient; c = EvolutionClient('https://x','t'); print('servicos ok')"
