@@ -13,7 +13,8 @@ vão no payload quando você os usa.
 
 ## Por que este cliente
 
-- **14 rotas de envio** — inclui `sendStatus` e `sendCarousel`, ausentes no cliente oficial 0.1.2.
+- **14 rotas de envio** — inclui `sendCarousel` e `sendTemplate`, além das 12 rotas do cliente
+  oficial examinado (commit `043a7f9`). `sendStatus` e os campos de botão PIX já existem no oficial.
 - **Validação fail-fast** — o modelo recusa antes da chamada o que o servidor rejeitaria com 400:
   botão `copy` sem thumbnail, status de texto sem cor/fonte, enquete com 0 ou mais de 10 opções.
 - **`statusJidList` normalizado** — número nu vira `@s.whatsapp.net`; com número nu a API pendura
@@ -94,11 +95,15 @@ MediaType  StatusType  FontType  ButtonType  PixKeyType  Presence
 A validação é **fail-fast** — o modelo levanta `ValueError` antes de chamar a API:
 
 - `ButtonMessage` com botão `copy` sem `thumbnail_url`
-- `Button` sem o campo do seu tipo (`id`, `url`, `phone_number`, `copy_code` ou `key`)
+- `Button` sem o campo do seu tipo (`id`, `url`, `phone_number`, `copy_code` ou `key`);
+  PIX também exige `name` e `key_type`
 - `StatusMessage` de texto sem `background_color` ou sem `font`
 - `StatusMessage` sem destinatário (`status_jid_list` ou `all_contacts=True`)
-- `PollMessage` com 0 itens, mais de 10 itens, ou `selectable_count` fora de 0–10
+- `PollMessage` com 0 itens, mais de 10 itens, opções repetidas ou `selectable_count` que não
+  seja inteiro entre 0 e 10; zero é válido
 - `CarouselMessage` com mais de 10 cards; `CarouselCard` com mais de 3 botões
+- PIX dentro de carrossel, mais de um PIX por mensagem ou mais de 3 botões numa mensagem com reply
+- Tipo de mídia/status, fonte ou tipo de chave PIX fora dos respectivos enums
 - `ListSection` sem nenhuma row
 
 ## Exemplos
@@ -167,7 +172,44 @@ api.messages.send_media("minha-instancia", MediaMessage(
     "5511999999999", "image", media="https://exemplo.com/foto.png", caption="legenda"))
 ```
 
-`media` aceita URL, base64 ou caminho local de arquivo.
+`media` aceita URL, base64 ou caminho local existente, inclusive `pathlib.Path`.
+Strings base64 não são tratadas como caminhos apenas por serem curtas. Para indicar um arquivo
+explicitamente, use `file=`; ele tem prioridade sobre o campo do modelo:
+
+```python
+api.messages.send_media("minha-instancia", MediaMessage("5511999999999", "image"),
+                        file="foto.png")
+```
+
+`send_ptv`, `send_sticker` e `send_whatsapp_audio` também aceitam `file=`. O upload usa o campo
+multipart `file` exigido pela imagem. Arquivos abertos pelo chamador continuam sob sua responsabilidade
+e não são fechados pelo cliente. Um caminho explícito inexistente gera erro antes da requisição.
+
+### Configuração de webhook, proxy e presença
+
+```python
+api.webhooks.set("minha-instancia", url="https://exemplo.com/webhook",
+                 by_events=True, events=["MESSAGES_UPSERT"], base64=False)
+api.instances.set_proxy("minha-instancia", "proxy.exemplo.com", 8080, enabled=True)
+api.chat.send_presence("minha-instancia", "5511999999999", "composing", delay=1000)
+```
+
+O webhook é enviado no envelope `webhook`, com `byEvents`. `events=None` ou `[]` seleciona todos
+os eventos quando habilitado, conforme o comportamento da imagem. A URL é exigida inclusive ao
+desabilitar. O proxy sempre envia `enabled` e a porta como string; credenciais ausentes são omitidas.
+`delay` de presença é em milissegundos, com padrão zero.
+
+Para marcar chat como não lido, informe `last_message` obtida no histórico, com `key` e,
+quando disponível, `messageTimestamp`:
+
+```python
+api.chat.mark_chat_unread("minha-instancia", "5511999999999@s.whatsapp.net",
+    last_message={"key": {"id": "<id>", "remoteJid": "5511999999999@s.whatsapp.net", "fromMe": False},
+                  "messageTimestamp": 1700000000})
+```
+
+Sem `last_message`, o método gera `ValueError` antes do HTTP. Não há consulta automática ao histórico.
+Os parâmetros anteriores permanecem na mesma posição; os novos argumentos são opcionais ao final.
 
 ### Responder citando
 
@@ -198,11 +240,18 @@ EvolutionError
 não de `URLError`) — a mensagem avisa que a operação pode ter sido aplicada e que não se deve
 repetir às cegas.
 
+Erros preservam `status`, `corpo`, `headers`, `method` e `url` quando disponíveis, inclusive em
+401/404. Falhas de comunicação, incluindo resposta truncada, têm `outcome_unknown=True`:
+isso sinaliza ausência de confirmação HTTP e exige conferir o resultado antes de repetir.
+O cliente não faz retries automáticos. Coordenadas zero e `ReactionMessage(key, "")` são aceitas;
+a reação vazia solicita remoção da reação na imagem.
+
 ## Verificação
 
 ```bash
 # sem rede: modelos, validações e serialização
 python verificar_offline.py
+python -m unittest discover -s tests -v
 
 # envio real: exige as quatro variáveis, sem default
 EVO_BASE=https://evolutionapi.exemplo.com \
@@ -214,7 +263,9 @@ python verificar_vivo.py
 
 `verificar_vivo.py` **manda mensagens de verdade** para o número informado. Sem as quatro variáveis
 ele aborta antes do primeiro envio. A verificação offline roda no CI em Python 3.8, 3.10, 3.12
-e 3.13.
+e 3.13 no Linux, além de 3.13 no Windows. Os testes de regressão cobrem multipart, contratos da
+imagem, validações e erros de transporte com dados sintéticos. O CI também verifica o import fora
+do checkout; o fluxo de release testa o wheel instalado em ambiente isolado.
 
 ## Release
 
@@ -222,7 +273,7 @@ Tag `vX.Y.Z` dispara `.github/workflows/release.yml`:
 
 1. valida que a tag bate com `pyproject.toml` (falha se não bater);
 2. roda `verificar_offline.py`;
-3. builda wheel e sdist, valida com `twine check` e gera `SHA256SUMS`;
+3. builda wheel e sdist, testa o wheel isolado, valida com `twine check` e gera `SHA256SUMS`;
 4. cria o GitHub Release com os três artefatos.
 
 ```bash

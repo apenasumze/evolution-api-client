@@ -5,6 +5,7 @@ Cuida de: montagem de URL, header apikey, JSON, multipart/form-data e tradução
 de erro. Toda a camada de domínio (services/models) usa este objeto.
 """
 
+import http.client
 import json
 import mimetypes
 import os
@@ -63,18 +64,29 @@ class HttpClient:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return self._decode(resp.read(), resp.status)
         except urllib.error.HTTPError as e:
-            texto = e.read().decode("utf-8", "replace")
-            self._raise(e.code, texto, url)
+            try:
+                texto = e.read().decode("utf-8", "replace")
+            except (OSError, http.client.HTTPException) as falha:
+                raise EvolutionConnectionError(
+                    "resposta HTTP incompleta em %s; confirme a operação antes de repetir" % url,
+                    status=e.code, headers=e.headers, method=method.upper(), url=url,
+                    outcome_unknown=True) from falha
+            self._raise(e.code, texto, url, headers=e.headers, method=method.upper())
         except urllib.error.URLError as e:
             raise EvolutionConnectionError(
-                "falha de conexão com %s: %s" % (url, getattr(e, "reason", e)))
-        except TimeoutError:
-            raise EvolutionConnectionError("timeout (%ss) em %s" % (self.timeout, url))
-        except (ConnectionError, OSError) as e:
+                "falha de conexão com %s: %s; confirme a operação antes de repetir"
+                % (url, getattr(e, "reason", e)), method=method.upper(), url=url,
+                outcome_unknown=True) from e
+        except TimeoutError as e:
+            raise EvolutionConnectionError(
+                "timeout (%ss) em %s; confirme a operação antes de repetir" % (self.timeout, url),
+                method=method.upper(), url=url, outcome_unknown=True) from e
+        except (ConnectionError, OSError, http.client.HTTPException) as e:
             # RemoteDisconnected herda de ConnectionResetError, não de URLError.
             raise EvolutionConnectionError(
                 "conexão encerrada sem resposta em %s (%s) — a operação pode ter "
-                "sido aplicada; confirme antes de repetir" % (url, type(e).__name__))
+                "sido aplicada; confirme antes de repetir" % (url, type(e).__name__),
+                method=method.upper(), url=url, outcome_unknown=True) from e
 
     def get(self, endpoint, instance_token=None):
         return self.request("GET", endpoint, instance_token=instance_token)
@@ -100,7 +112,7 @@ class HttpClient:
             return texto
 
     @staticmethod
-    def _raise(status, texto, url):
+    def _raise(status, texto, url, headers=None, method=None):
         try:
             corpo = json.loads(texto)
         except ValueError:
@@ -108,11 +120,9 @@ class HttpClient:
         detalhe = corpo
         if isinstance(corpo, dict):
             detalhe = corpo.get("response") or corpo.get("message") or corpo
-        if status == 401:
-            raise EvolutionAuthenticationError("401 em %s: %s" % (url, detalhe))
-        if status == 404:
-            raise EvolutionNotFoundError("404 em %s: %s" % (url, detalhe))
-        raise EvolutionAPIError("HTTP %s em %s: %s" % (status, url, detalhe), status, corpo)
+        erro = {401: EvolutionAuthenticationError, 404: EvolutionNotFoundError}.get(status, EvolutionAPIError)
+        raise erro("HTTP %s em %s: %s" % (status, url, detalhe), status, corpo,
+                   headers=headers, method=method, url=url)
 
     @staticmethod
     def _encode_multipart(campos, arquivos):
@@ -124,6 +134,8 @@ class HttpClient:
                 return
             if isinstance(value, bool):
                 value = "true" if value else "false"
+            elif isinstance(value, (bytes, bytearray, memoryview)):
+                value = bytes(value)
             elif not isinstance(value, str):
                 value = json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
             linhas.append(("--" + boundary).encode())

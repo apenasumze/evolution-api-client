@@ -81,7 +81,7 @@ levanta("Button sem campo do tipo",
 levanta("Status de texto sem backgroundColor",
         lambda: StatusMessage(StatusType.TEXT, "x", status_jid_list=["1"]))
 levanta("Status sem destinatário",
-        lambda: StatusMessage(StatusType.TEXT, "x", background_color="#000"))
+        lambda: StatusMessage(StatusType.TEXT, "x", background_color="#000", font=1))
 levanta("Poll com 0 opções",
         lambda: PollMessage("1", "p", [], 1))
 levanta("Poll selectableCount > 10",
@@ -95,7 +95,7 @@ levanta("ListSection sem rows",
         lambda: ListSection("S", []))
 
 print()
-print("OK: Button copy COM thumbnail",
+ok("Button copy COM thumbnail",
       "thumbnailUrl" in ButtonMessage("5511999999999", "t",
                                       [Button("copy", "C", copy_code="X")],
                                       thumbnail_url="https://x/y.png").to_dict())

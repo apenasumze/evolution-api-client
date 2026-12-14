@@ -61,9 +61,15 @@ class BaseMessage:
     """Serialização com descarte de None e validação de obrigatórios."""
 
     _required = ()
+    _allow_empty = ()
 
     def to_dict(self):
-        faltando = [c for c in self._required if not getattr(self, c, None)]
+        faltando = []
+        for campo in self._required:
+            valor = getattr(self, campo, None)
+            if valor is None or valor is False or (campo not in self._allow_empty
+                                 and isinstance(valor, (str, list, tuple, dict, set)) and not valor):
+                faltando.append(campo)
         if faltando:
             raise ValueError(
                 "%s: campo(s) obrigatório(s) ausente(s): %s"
@@ -79,27 +85,44 @@ class BaseMessage:
         return "%s(%s)" % (type(self).__name__, self.to_dict())
 
 
-def _enum(v):
-    return v.value if isinstance(v, Enum) else v
+def _enum(v, enum_type=None):
+    valor = v.value if isinstance(v, Enum) else v
+    if valor is not None and enum_type is not None:
+        try:
+            if enum_type is FontType and (isinstance(valor, bool) or not isinstance(valor, int)):
+                raise ValueError()
+            return enum_type(valor).value
+        except (TypeError, ValueError):
+            raise ValueError("%s: valor inválido %r" % (enum_type.__name__, valor))
+    return valor
 
 
 def _normalizar_jids(lista):
     """Converte números crus em JID completo.
 
-    Esta build repassa `statusJidList` direto ao Baileys: número nu faz o envio
-    pendurar ~60 s e não entregar; `@s.whatsapp.net` entrega em ~1 s. Grupos e
-    LIDs passam intactos.
+    Números crus são convertidos antes do envio. JIDs completos, incluindo
+    grupos e LIDs, são mantidos; entradas vazias ou repetidas são recusadas.
     """
     if lista is None:
         return None
+    if isinstance(lista, (str, bytes)):
+        raise ValueError("status_jid_list precisa ser uma lista de destinatários")
     saida = []
     for item in lista:
         texto = str(item).strip()
         if "@" in texto:
-            saida.append(texto)
+            usuario, dominio = texto.split("@", 1)
+            if not usuario or not dominio or "@" in dominio:
+                raise ValueError("status_jid_list: JID inválido %r" % texto)
+            jid = texto
         else:
             digitos = "".join(ch for ch in texto if ch.isdigit())
-            saida.append(digitos + "@s.whatsapp.net")
+            if not digitos:
+                raise ValueError("status_jid_list: número inválido %r" % texto)
+            jid = digitos + "@s.whatsapp.net"
+        if jid in saida:
+            raise ValueError("status_jid_list: destinatário repetido %r" % jid)
+        saida.append(jid)
     return saida
 
 
@@ -142,7 +165,7 @@ class MediaMessage(Metadata):
                  file_name=None, delay=None, quoted=None, mentions_everyone=None,
                  mentioned=None):
         self._meta(number, delay, quoted, mentions_everyone, mentioned)
-        self.mediatype = _enum(mediatype)
+        self.mediatype = _enum(mediatype, MediaType)
         self.media = media
         self.mimetype = mimetype
         self.caption = caption
@@ -184,20 +207,20 @@ class StatusMessage(Metadata):
     status de texto, e valida isso antes de enviar.
     """
 
-    _required = ("type",)
+    _required = ("type", "content")
 
     def __init__(self, type, content=None, status_jid_list=None, all_contacts=None,
                  caption=None, background_color=None, font=None, delay=None,
                  quoted=None, mentions_everyone=None, mentioned=None):
         self._meta(None, delay, quoted, mentions_everyone, mentioned)
         del self.number  # status não usa "number"
-        self.type = _enum(type)
+        self.type = _enum(type, StatusType)
         self.content = content
         self.statusJidList = _normalizar_jids(status_jid_list)
         self.allContacts = all_contacts
         self.caption = caption
         self.backgroundColor = background_color
-        self.font = _enum(font)
+        self.font = _enum(font, FontType)
 
         if self.type == StatusType.TEXT.value and not background_color:
             raise ValueError(
@@ -207,7 +230,7 @@ class StatusMessage(Metadata):
             raise ValueError(
                 "StatusMessage: status de texto exige font "
                 "(a API responde 400 'Font is required') — use FontType ou 1..5")
-        if not status_jid_list and not all_contacts:
+        if not self.statusJidList and not all_contacts:
             raise ValueError(
                 "StatusMessage: informe status_jid_list ou all_contacts=True, "
                 "senão o status não tem destinatário")
@@ -257,13 +280,20 @@ class PollMessage(Metadata):
                  quoted=None, mentions_everyone=None, mentioned=None, message_secret=None):
         self._meta(number, delay, quoted, mentions_everyone, mentioned)
         self.name = name
+        if isinstance(values, (str, bytes)):
+            raise ValueError("PollMessage: values precisa ser uma lista de opções")
         self.values = list(values)
         self.selectableCount = selectable_count
         self.messageSecret = message_secret
         if not 1 <= len(self.values) <= 10:
             raise ValueError("PollMessage: values precisa de 1 a 10 itens")
-        if not 0 <= int(selectable_count) <= 10:
-            raise ValueError("PollMessage: selectableCount entre 0 e 10")
+        if any(not isinstance(value, str) or not value for value in self.values):
+            raise ValueError("PollMessage: cada opção precisa ser uma string não vazia")
+        if len(set(self.values)) != len(self.values):
+            raise ValueError("PollMessage: values não pode ter opções repetidas")
+        if isinstance(selectable_count, bool) or not isinstance(selectable_count, int) \
+                or not 0 <= selectable_count <= 10:
+            raise ValueError("PollMessage: selectableCount precisa ser um inteiro entre 0 e 10")
 
 
 # ---------------------------------------------------------------- lista
@@ -311,7 +341,7 @@ class Button(BaseMessage):
 
     def __init__(self, type, display_text, id=None, url=None, copy_code=None,
                  phone_number=None, currency=None, name=None, key_type=None, key=None):
-        self.type = _enum(type)
+        self.type = _enum(type, ButtonType)
         self.displayText = display_text
         self.id = id
         self.url = url
@@ -319,13 +349,15 @@ class Button(BaseMessage):
         self.phoneNumber = phone_number
         self.currency = currency
         self.name = name
-        self.keyType = _enum(key_type)
+        self.keyType = _enum(key_type, PixKeyType)
         self.key = key
 
         exigido = {"reply": self.id, "url": self.url, "call": self.phoneNumber,
                    "copy": self.copyCode, "pix": self.key}.get(self.type)
-        if exigido is None:
+        if not exigido:
             raise ValueError("Button(type=%r): campo específico do tipo é obrigatório" % self.type)
+        if self.type == "pix" and (not self.name or not self.keyType):
+            raise ValueError("Button(type='pix'): name, key_type e key são obrigatórios")
 
 
 class ButtonMessage(Metadata):
@@ -348,6 +380,11 @@ class ButtonMessage(Metadata):
         self.buttons = [b.to_dict() if isinstance(b, BaseMessage) else b for b in buttons]
         if not self.buttons:
             raise ValueError("ButtonMessage: informe ao menos um botão")
+        tipos = [b.get("type") for b in self.buttons]
+        if "reply" in tipos and len(self.buttons) > 3:
+            raise ValueError("ButtonMessage: com botão reply, o máximo é 3 botões")
+        if tipos.count("pix") > 1:
+            raise ValueError("ButtonMessage: apenas um botão PIX é permitido")
 
         tem_copy = any((b.get("type") if isinstance(b, dict) else b.type) == "copy"
                        for b in self.buttons)
@@ -369,6 +406,8 @@ class CarouselCard(BaseMessage):
         self.buttons = [b.to_dict() if isinstance(b, BaseMessage) else b for b in buttons]
         if not 1 <= len(self.buttons) <= 3:
             raise ValueError("CarouselCard: 1 a 3 botões por card")
+        if any(b.get("type") not in ("reply", "url", "call", "copy") for b in self.buttons):
+            raise ValueError("CarouselCard: botões aceitos são reply, url, call e copy")
 
 
 class CarouselMessage(Metadata):
@@ -406,6 +445,7 @@ class TemplateMessage(Metadata):
 # ---------------------------------------------------------------- reação
 class ReactionMessage(BaseMessage):
     _required = ("key", "reaction")
+    _allow_empty = ("reaction",)  # string vazia remove a reação na imagem fork
 
     def __init__(self, key, reaction):
         self.key = key

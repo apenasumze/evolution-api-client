@@ -5,9 +5,19 @@
 class EvolutionError(Exception):
     """Base de todos os erros do SDK."""
 
+    def __init__(self, mensagem, status=None, corpo=None, headers=None, method=None,
+                 url=None, outcome_unknown=False):
+        super().__init__(mensagem)
+        self.status = status
+        self.corpo = corpo
+        self.headers = dict(headers or {})
+        self.method = method
+        self.url = url
+        self.outcome_unknown = outcome_unknown
+
 
 class EvolutionConnectionError(EvolutionError):
-    """Falha de rede, DNS, timeout — a API não respondeu."""
+    """Falha de comunicação; outcome_unknown sinaliza ausência de confirmação HTTP."""
 
 
 class EvolutionAuthenticationError(EvolutionError):
@@ -20,11 +30,6 @@ class EvolutionNotFoundError(EvolutionError):
 
 class EvolutionAPIError(EvolutionError):
     """Erro devolvido pela API (4xx/5xx) com o corpo preservado."""
-
-    def __init__(self, mensagem, status=None, corpo=None):
-        super().__init__(mensagem)
-        self.status = status
-        self.corpo = corpo
 
     def detalhes(self):
         """Mensagens de validação, quando a API devolve lista."""

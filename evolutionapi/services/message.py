@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 """Serviço de mensagens: 14 rotas de envio da Evolution API 2.3.8.4."""
 
+import os
+from urllib.parse import quote
+
 from ..models.message import BaseMessage
 
 
@@ -19,42 +22,46 @@ class MessageService:
 
     def _send_json(self, rota, instance, msg, instance_token):
         return self._c.http.post(
-            "message/%s/%s" % (rota, instance), data=self._body(msg),
+            "message/%s/%s" % (rota, quote(instance, safe="")), data=self._body(msg),
             instance_token=instance_token)
 
     def _send_multipart(self, rota, instance, msg, arquivo, campo, instance_token):
         """Envios que aceitam arquivo: o campo do arquivo tem prioridade sobre a string."""
         corpo = self._body(msg)
         arquivos = None
+        if arquivo is None:
+            origem = corpo.get(campo)
+            if isinstance(origem, os.PathLike):
+                arquivo = origem
+            elif isinstance(origem, str) and not origem.startswith(("http://", "https://", "data:")):
+                try:
+                    if os.path.isfile(origem):
+                        arquivo = origem
+                except (OSError, ValueError):
+                    pass  # base64 não precisa ser um caminho válido no sistema local
         if arquivo is not None:
-            arquivos = {campo: arquivo}
+            arquivos = {"file": arquivo}
             corpo.pop(campo, None)
         return self._c.http.post(
-            "message/%s/%s" % (rota, instance), data=corpo, files=arquivos,
+            "message/%s/%s" % (rota, quote(instance, safe="")), data=corpo, files=arquivos,
             instance_token=instance_token)
 
     # ------------------------------------------------------------ envios
     def send_text(self, instance, message, instance_token=None):
         return self._send_json("sendText", instance, message, instance_token)
 
-    def send_media(self, instance, message, instance_token=None):
-        """Mídia. `media` aceita URL, base64 ou caminho local de arquivo."""
-        corpo = self._body(message)
-        arquivo = None
-        media = corpo.get("media")
-        if isinstance(media, str) and not media.startswith(("http://", "https://", "data:")) \
-                and len(media) < 1000:
-            arquivo = media  # parece um caminho local
-        return self._send_multipart("sendMedia", instance, corpo, arquivo, "media", instance_token)
+    def send_media(self, instance, message, instance_token=None, file=None):
+        """Mídia por URL/base64, caminho existente ou arquivo explícito em `file`."""
+        return self._send_multipart("sendMedia", instance, message, file, "media", instance_token)
 
-    def send_ptv(self, instance, message, instance_token=None):
-        return self._send_multipart("sendPtv", instance, message, None, "video", instance_token)
+    def send_ptv(self, instance, message, instance_token=None, file=None):
+        return self._send_multipart("sendPtv", instance, message, file, "video", instance_token)
 
-    def send_sticker(self, instance, message, instance_token=None):
-        return self._send_multipart("sendSticker", instance, message, None, "sticker", instance_token)
+    def send_sticker(self, instance, message, instance_token=None, file=None):
+        return self._send_multipart("sendSticker", instance, message, file, "sticker", instance_token)
 
-    def send_whatsapp_audio(self, instance, message, instance_token=None):
-        return self._send_multipart("sendWhatsAppAudio", instance, message, None, "audio", instance_token)
+    def send_whatsapp_audio(self, instance, message, instance_token=None, file=None):
+        return self._send_multipart("sendWhatsAppAudio", instance, message, file, "audio", instance_token)
 
     def send_status(self, instance, message, instance_token=None):
         return self._send_json("sendStatus", instance, message, instance_token)

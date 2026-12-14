@@ -64,6 +64,14 @@ jobs:
       - name: Build do wheel e do sdist
         run: python -m build
 
+      - name: Testar o wheel instalado fora do checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/sdk-wheel"
+          "$RUNNER_TEMP/sdk-wheel/bin/python" -m pip install --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/sdk-wheel/bin/python" -c "import evolutionapi; from importlib.metadata import version; assert evolutionapi.__version__ == version('evolutionapi'); print(evolutionapi.__file__)"
+          "$RUNNER_TEMP/sdk-wheel/bin/python" -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
+
       - name: Validar os artefatos
         run: twine check dist/*
 
